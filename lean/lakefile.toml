@@ -1,0 +1,6 @@
+name = "JitoPQBounds"
+version = "0.1.0"
+defaultTargets = ["JitoPQBounds"]
+
+[[lean_lib]]
+name = "JitoPQBounds"

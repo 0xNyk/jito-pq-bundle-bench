@@ -1,0 +1,21 @@
+[package]
+name = "jito-pq-bundle-bench"
+version = "0.1.0"
+edition = "2021"
+description = "Primary-source verified Jito Bundle and MEV auction breakage benchmark under SIMD-0759 v2 ML-DSA-44 signers"
+
+[dependencies]
+curve25519-dalek = "4.1"
+ed25519-dalek = { version = "2.2.0", features = ["rand_core"] }
+fips204 = "0.5.2"
+prost = "0.13"
+rand = "0.8"
+rayon = "1.12.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

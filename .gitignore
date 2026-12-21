@@ -1,0 +1,7 @@
+/target/
+/refs/
+/lean/.lake/
+DRAFTS.md
+UPSTREAM_JITO_DRAFT.md
+*.swp
+.DS_Store
