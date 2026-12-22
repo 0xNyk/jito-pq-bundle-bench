@@ -2,16 +2,16 @@
 
 ![Jito Post-Quantum Bundle Breakage Card](assets/jito-pq-bundle-card.png)
 
-I built this benchmark and formal-bounds suite to measure how Jito's MEV bundle pipeline (`jito-solana` + `mev-protos`) behaves under Solana's accelerated post-quantum roadmap (SIMD-0759 v2 transactions with ML-DSA-44 signers at 3,734 bytes per signer, targeting Feb 2027 mainnet).
+This benchmark compares the size gates in [Jito at `4e860363`](https://github.com/jito-foundation/jito-solana/tree/4e8603638f03cc80ffb2ffbc56d44a75e9149d8e) with the [SIMD-0759 typed signer proposal](https://github.com/solana-foundation/solana-improvement-documents/blob/a435124815635364ed9ee91cafc79663afa9c9d1/proposals/0759-typed-transaction-signers.md). The 8 KiB and 12 KiB limits are scenarios. The benchmark makes no assumption about activation dates.
 
-Every upstream line reference, wire size, protobuf size, ingest outcome, and 1T/8T CPU signature-verification measurement below comes directly from compiled local runs (`results.json`) and pinned upstream commits. All non-sigverify auction latency numbers are explicitly labeled as **modeled**.
+The Rust code constructs signed fixtures, measures verification locally and models the ingest decisions. It does not run a Jito validator. The alternative size check applies the selected limit to v1 and v2 only. Other prefixes retain the 1,232-byte cap. A size check alone cannot establish that the transaction will parse or verify.
 
 ## Key Verified Findings
 
-### 1. Hard Ingest Breakages on `jito-foundation/jito-solana` (`4e860363`)
-- **BAM hard-rejects 100% of SIMD-0759 v2 transactions before sigverify:** `core/src/banking_stage/transaction_scheduler/bam_receive_and_buffer.rs:669-677` checks only `data.first() == Some(&V1_PREFIX)` (`129`) and falls back to `PACKET_DATA_SIZE = 1232` for every other prefix. Every ML-DSA-44 v2 transaction (`VersionByte = 130`, minimum 3,776 B for 1 signer) immediately fails with `PacketVerificationError::Oversized`.
+### 1. Packet size and signature support
+- **BAM rejects every v2 transaction with an ML-DSA-44 signer at the size check.** [The gate](https://github.com/jito-foundation/jito-solana/blob/4e8603638f03cc80ffb2ffbc56d44a75e9149d8e/core/src/banking_stage/transaction_scheduler/bam_receive_and_buffer.rs#L669-L683) gives only v1 the larger allowance. One typed ML-DSA-44 signature and the fixed header already use 3,776 bytes. A small Ed25519-only v2 transfer can pass the size check and still lack v2 support.
 - **Block Engine silently drops realistic 1-signer ML-DSA-44 arb swaps:** `core/src/lib.rs:70-79` (`proto_packet_to_packet`) discards any packet larger than `solana_message::v1::MAX_TRANSACTION_SIZE = 4096`. After the 42 B v2 header and one 3,734 B ML-DSA-44 typed signature, only **320 bytes** remain for the body, so any 1-signer swap touching 11 or more accounts is discarded.
-- **Even post-Jan-2027 (SIMD-0742, 8,192 B) and Feb-2027 (12,288 B) caps constrain multi-signer bundles:** Under 8,192 B, a 2-signer ML-DSA-44 transaction leaves **682 bytes** (drops at >=22 accounts). Under 12,288 B, 3 signers is the hard ceiling; 4 signers requires at least 14,978 B before body bytes.
+- **Larger limits still constrain multi-signer bundles.** Under 8,192 bytes, two ML-DSA-44 signers leave 682 bytes before addresses. Four signatures and the header alone take 14,978 bytes, above the 12,288-byte scenario.
 - **Both Jito sigverify stages are Ed25519-only:** `core/src/bundle_sigverify_stage.rs:58` calls `ed25519_verify` directly, and `bam_receive_and_buffer.rs:678-683` calls `SanitizedTransactionView::try_new_sanitized` + `verify_transaction_view_signatures` with zero SIMD-0759 / ML-DSA-44 support.
 
 ### 2. Measured CPU vs 200 ms Slot Entry-Bytes Wall
@@ -31,7 +31,7 @@ Every upstream line reference, wire size, protobuf size, ingest outcome, and 1T/
 | ML-DSA-44 v2 (3 signers/tx) | 60,266 B | 60,455 B | 69 | 173 | 1,587.19 us | 536.48 us | N / N / Y |
 | ML-DSA-44 v2 (4 signers/tx) | 78,936 B | 79,125 B | 52 | 132* | 2,124.12 us | 614.45 us | N / N / N |
 
-*Note: 4-signer ML-DSA-44 transactions (15,952 B / 15,128 B) exceed Feb 2027's 12,288 B single-transaction limit and cannot land on-chain regardless of slot byte budget.*
+*Note: 4-signer ML-DSA-44 transactions (15,952 B / 15,128 B) exceed the modeled 12,288 B limit regardless of slot byte budget.*
 
 ## 500-Bundle Burst Load (Measured CPU + Explicitly Modeled Auction Overhead)
 
@@ -57,7 +57,7 @@ Every upstream line reference, wire size, protobuf size, ingest outcome, and 1T/
 ## Reproduce Locally
 
 ```bash
-# 1. Run unit tests (4 tests covering wire constants, protobuf roundtrip, Ed25519 + ML-DSA-44 verify)
+# 1. Run unit tests (6 tests covering size gates, wire constants, protobuf and signed fixtures)
 cargo test --release
 
 # 2. Re-run full benchmark and regenerate results.json
