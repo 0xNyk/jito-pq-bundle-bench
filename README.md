@@ -31,7 +31,7 @@ Every upstream line reference, wire size, protobuf size, ingest outcome, and 1T/
 | ML-DSA-44 v2 (3 signers/tx) | 60,266 B | 60,455 B | 69 | 173 | 1,587.19 us | 536.48 us | N / N / Y |
 | ML-DSA-44 v2 (4 signers/tx) | 78,936 B | 79,125 B | 52 | 132* | 2,124.12 us | 614.45 us | N / N / N |
 
-*Note: 4-signer ML-DSA-44 transactions (15,952 B / 15,128 B) exceed Feb 2027's 12,288 B single-transaction limit and cannot land on-chain regardless of slot byte budget.*
+*Note: 4-signer ML-DSA-44 transactions (15,952 B / 15,128 B) exceed the 12,288 B transaction limit targeted for February 2027, so they couldn't land whatever the slot byte budget. No accepted proposal covers 12,288 B transactions yet.*
 
 ## 500-Bundle Burst Load (Measured CPU + Explicitly Modeled Auction Overhead)
 
@@ -45,7 +45,7 @@ Every upstream line reference, wire size, protobuf size, ingest outcome, and 1T/
 
 ## Formal Verification (Lean 4.36.0)
 
-`lean/JitoPQBounds.lean` formally proves 11 theorems covering SIMD-0759 typed signature sizing, BAM v1-only rejection of all ML-DSA-44 v2 transactions, Block Engine 4,096 B / SIMD-0742 8,192 B / Feb 2027 12,288 B signer and account ceilings, `SubscribeBundlesResponse` 4 MiB overflow at 69 max 12 KB bundles, and 200 ms slot entry-bytes ceilings. All proofs compile with **0 `sorry`** and **0 custom axioms**.
+`lean/JitoPQBounds.lean` formally proves 11 theorems covering SIMD-0759 typed signature sizing, that every ML-DSA-44 v2 transaction is larger than the 1,232 B limit, Block Engine 4,096 B / SIMD-0742 8,192 B / Feb 2027 12,288 B signer and account ceilings, `SubscribeBundlesResponse` 4 MiB overflow at 69 max 12 KB bundles, and 200 ms slot entry-bytes ceilings. The theorems are arithmetic over sizes entered by hand. That BAM applies its limit to v2 comes from reading its code, not from a proof. All proofs compile with **0 `sorry`** and **0 custom axioms**.
 
 ## Pinned Upstream Commits
 
