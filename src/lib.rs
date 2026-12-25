@@ -17,10 +17,10 @@ pub const PACKET_DATA_SIZE: usize = 1_232;
 /// jito-solana@4e860363 core/src/lib.rs:71 and bam_receive_and_buffer.rs:672).
 pub const TX_V1_MAX_SIZE: usize = 4_096;
 
-/// SIMD-0742 Transaction v1/v2 size limit (Jan 2027 activation target).
+/// 8 KiB scenario based on the SIMD-0742 proposal.
 pub const TX_V1_SIMD0742_MAX_SIZE: usize = 8_192;
 
-/// Feb 2027 accelerated Solana PQ roadmap transaction size limit.
+/// Hypothetical 12 KiB scenario. Keep the original result field name.
 pub const TX_V2_FEB2027_MAX_SIZE: usize = 12_288;
 
 /// SIMD-0385 VersionByte for v1 transactions (129 = 0x81).
@@ -573,7 +573,7 @@ pub enum IngestOutcome {
     RejectedUnsupportedV2Sigverify,
 }
 
-/// Exact reproduction of jito-solana@4e860363
+/// Size and v2 support model for jito-solana@4e860363
 /// core/src/banking_stage/transaction_scheduler/bam_receive_and_buffer.rs:669-683.
 pub fn jito_current_bam_ingest(tx: &[u8]) -> IngestOutcome {
     let is_v1 = tx.first() == Some(&V1_PREFIX);
@@ -591,7 +591,7 @@ pub fn jito_current_bam_ingest(tx: &[u8]) -> IngestOutcome {
     IngestOutcome::Accepted
 }
 
-/// Exact reproduction of jito-solana@4e860363 core/src/lib.rs:70-79
+/// Size and v2 support model for jito-solana@4e860363 core/src/lib.rs:70-79
 /// (proto_packet_to_packet) + bundle_sigverify_stage.rs:58 (ed25519_verify).
 pub fn jito_current_block_engine_ingest(tx: &[u8]) -> IngestOutcome {
     if tx.len() > TX_V1_MAX_SIZE {
@@ -603,10 +603,14 @@ pub fn jito_current_block_engine_ingest(tx: &[u8]) -> IngestOutcome {
     IngestOutcome::Accepted
 }
 
-/// Patched Jito ingest gate parameterized by max v1/v2 transaction size limit
-/// (4,096 B today, 8,192 B under SIMD-0742, 12,288 B under Feb 2027 roadmap).
+/// Model a size-only change for v1 and proposed v2 transactions.
+/// A size pass says nothing about deserialization or signature support.
 pub fn jito_patched_size_check(tx: &[u8], max_tx_size: usize) -> bool {
-    tx.len() <= max_tx_size
+    match tx.first().copied() {
+        Some(V1_PREFIX | V2_PREFIX) => tx.len() <= max_tx_size,
+        Some(_) => tx.len() <= PACKET_DATA_SIZE,
+        None => false,
+    }
 }
 
 /// Wraps raw transactions in exact jito-labs/mev-protos SendBundleRequest protobuf bytes.
@@ -649,6 +653,48 @@ pub fn encode_mev_protos_send_bundle_request(txs: &[Vec<u8>]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn size_scenarios_only_expand_versioned_packets() {
+        for limit in [
+            TX_V1_MAX_SIZE,
+            TX_V1_SIMD0742_MAX_SIZE,
+            TX_V2_FEB2027_MAX_SIZE,
+        ] {
+            for prefix in [1, 0x80, V1_PREFIX, V2_PREFIX, 0x83] {
+                let cap = match prefix {
+                    V1_PREFIX | V2_PREFIX => limit,
+                    _ => PACKET_DATA_SIZE,
+                };
+                for len in [cap - 1, cap, cap + 1] {
+                    let mut data = vec![0; len];
+                    data[0] = prefix;
+                    assert_eq!(
+                        jito_patched_size_check(&data, limit),
+                        len <= cap,
+                        "prefix={prefix:#x}, limit={limit}, len={len}"
+                    );
+                }
+            }
+        }
+        assert!(!jito_patched_size_check(&[], TX_V1_MAX_SIZE));
+    }
+
+    #[test]
+    fn short_ed25519_v2_passes_the_size_gate_but_lacks_version_support() {
+        let signer = Ed25519Keypair::generate([7; 32]);
+        let tx = build_v2_typed_tx(
+            &[TypedSignerRef::Ed25519(&signer)],
+            &TxPayloadSpec::jito_tip_transfer(),
+            [42; 32],
+        );
+        assert!(verify_tx_full(&tx));
+        assert!(tx.len() <= PACKET_DATA_SIZE);
+        assert_eq!(
+            jito_current_bam_ingest(&tx),
+            IngestOutcome::RejectedUnsupportedV2Sigverify
+        );
+    }
 
     #[test]
     fn test_simd0759_wire_constants() {
