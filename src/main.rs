@@ -435,8 +435,14 @@ fn main() {
     };
 
     let json = serde_json::to_string_pretty(&report).unwrap();
-    let out_path = "/workspace/jito-pq-bundle-bench/results.json";
-    let mut f = File::create(out_path).unwrap();
+    // Write results.json to the repository root by default; override with JITO_PQ_RESULTS_OUT.
+    let out_path = std::env::var("JITO_PQ_RESULTS_OUT").unwrap_or_else(|_| {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("results.json")
+            .to_string_lossy()
+            .into_owned()
+    });
+    let mut f = File::create(&out_path).unwrap();
     f.write_all(json.as_bytes()).unwrap();
 
     println!("=== JITO PQ BUNDLE BENCHMARK SUMMARY ===");
